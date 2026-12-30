@@ -48,3 +48,22 @@ drop policy if exists "members write own typing" on public.typing_status;
 create policy "members write own typing" on public.typing_status for all to authenticated using(user_id=auth.uid() and public.is_conversation_member(conversation_id)) with check(user_id=auth.uid() and public.is_conversation_member(conversation_id));
 grant select,insert,update,delete on public.typing_status to authenticated;
 do $$begin alter publication supabase_realtime add table public.typing_status;exception when duplicate_object then null;end$$;
+
+
+create or replace function public.create_group_conversation(group_title text,usernames text[]) returns uuid
+language plpgsql security definer set search_path=public as $$
+declare cid uuid; uname text; uid uuid;
+begin
+ if auth.uid() is null then raise exception 'ابتدا وارد شوید'; end if;
+ if length(trim(group_title))<2 or length(group_title)>60 then raise exception 'نام گروه نامعتبر است'; end if;
+ if coalesce(array_length(usernames,1),0)<1 or array_length(usernames,1)>49 then raise exception 'تعداد اعضا باید بین ۱ تا ۴۹ باشد'; end if;
+ insert into public.conversations(title,type,created_by) values(trim(group_title),'group',auth.uid()) returning id into cid;
+ insert into public.conversation_members(conversation_id,user_id,role) values(cid,auth.uid(),'admin');
+ foreach uname in array usernames loop
+   select id into uid from public.profiles where username=lower(trim(uname));
+   if uid is null then raise exception 'کاربری با نام % پیدا نشد',uname; end if;
+   if uid<>auth.uid() then insert into public.conversation_members(conversation_id,user_id,role) values(cid,uid,'member') on conflict do nothing; end if;
+ end loop;
+ return cid;
+end $$;
+grant execute on function public.create_group_conversation(text,text[]) to authenticated;
