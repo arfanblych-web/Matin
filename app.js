@@ -11,7 +11,7 @@ $("createGroup").onclick=async()=>{let title=$("groupTitle").value.trim(),users=
 
 
 // امکانات مرحله سوم: حضور لحظه‌ای، جست‌وجوی پیام و اعلان مرورگر
-let presenceChannel=null,messageQuery="";
+let presenceChannel=null,notificationChannel=null,messageQuery="";
 const originalRenderMessages=renderMessages;
 renderMessages=function(){
  originalRenderMessages();
@@ -25,7 +25,7 @@ const originalSubscribe=subscribe;
 subscribe=function(){
  originalSubscribe();
  if(s.mode!=="online"||!s.active)return;
- if(presenceChannel){sb.removeChannel(presenceChannel);presenceChannel=null;}
+ if(presenceChannel){sb.removeChannel(presenceChannel);presenceChannel=null;}if(notificationChannel){sb.removeChannel(notificationChannel);notificationChannel=null;}
  presenceChannel=sb.channel("presence-"+s.active,{config:{presence:{key:s.user.id}}})
  .on("presence",{event:"sync"},()=>{
   const state=presenceChannel.presenceState();
@@ -33,7 +33,7 @@ subscribe=function(){
   $("presenceLabel").textContent=count>1?"آنلاین · "+(count-1)+" عضو دیگر":"فقط شما آنلاین هستید";
  })
  .subscribe(status=>{if(status==="SUBSCRIBED")presenceChannel.track({user_id:s.user.id,online_at:time()});});
- const noticeChannel=sb.channel("notice-"+s.active)
+ notificationChannel=sb.channel("notice-"+s.active)
  .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages",filter:"conversation_id=eq."+s.active},payload=>{
   const m=payload.new;
   if(m.sender_id!==s.user.id&&document.hidden&&"Notification" in window&&Notification.permission==="granted"){
@@ -48,4 +48,4 @@ $("notify").onclick=async()=>{
  const permission=await Notification.requestPermission();
  say(permission==="granted"?"اعلان پیام‌های جدید فعال شد.":"اجازه اعلان داده نشد.");
 };
-window.addEventListener("beforeunload",()=>{if(presenceChannel)sb?.removeChannel(presenceChannel);});
+window.addEventListener("beforeunload",()=>{if(presenceChannel)sb?.removeChannel(presenceChannel);if(notificationChannel)sb?.removeChannel(notificationChannel);});
