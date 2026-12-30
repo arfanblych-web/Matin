@@ -31,3 +31,20 @@ create policy "avatar owner upload" on storage.objects for insert to authenticat
 create policy "chat file owner upload" on storage.objects for insert to authenticated with check(bucket_id='chat-files' and (storage.foldername(name))[1]=auth.uid()::text);
 create policy "chat file owner read" on storage.objects for select to authenticated using(bucket_id='chat-files' and (storage.foldername(name))[1]=auth.uid()::text);
 do $$begin alter publication supabase_realtime add table public.messages;exception when duplicate_object then null;end$$;
+
+
+-- وضعیت خواندن و تایپ لحظه‌ای
+create table if not exists public.typing_status(
+ conversation_id uuid not null references public.conversations(id) on delete cascade,
+ user_id uuid not null references public.profiles(id) on delete cascade,
+ is_typing boolean not null default false,
+ updated_at timestamptz not null default now(),
+ primary key(conversation_id,user_id)
+);
+alter table public.typing_status enable row level security;
+drop policy if exists "members read typing" on public.typing_status;
+create policy "members read typing" on public.typing_status for select to authenticated using(public.is_conversation_member(conversation_id));
+drop policy if exists "members write own typing" on public.typing_status;
+create policy "members write own typing" on public.typing_status for all to authenticated using(user_id=auth.uid() and public.is_conversation_member(conversation_id)) with check(user_id=auth.uid() and public.is_conversation_member(conversation_id));
+grant select,insert,update,delete on public.typing_status to authenticated;
+do $$begin alter publication supabase_realtime add table public.typing_status;exception when duplicate_object then null;end$$;
