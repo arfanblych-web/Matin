@@ -67,3 +67,14 @@ begin
  return cid;
 end $$;
 grant execute on function public.create_group_conversation(text,text[]) to authenticated;
+
+
+-- فایل خصوصی فقط برای اعضای گفتگویی که پیام پیوست را دارد قابل امضا/خواندن است.
+drop policy if exists "chat file owner read" on storage.objects;
+drop policy if exists "chat files conversation members read" on storage.objects;
+create policy "chat files conversation members read" on storage.objects for select to authenticated
+using(bucket_id='chat-files' and exists(
+ select 1 from public.messages m
+ where m.file_url=storage.objects.name
+ and public.is_conversation_member(m.conversation_id)
+));
