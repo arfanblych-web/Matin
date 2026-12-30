@@ -78,3 +78,69 @@ using(bucket_id='chat-files' and exists(
  where m.file_url=storage.objects.name
  and public.is_conversation_member(m.conversation_id)
 ));
+
+
+-- مدیریت امن گروه: تمام تغییرات عضویت و نقش‌ها در سمت پایگاه‌داده اعتبارسنجی می‌شوند.
+create or replace function public.manage_group(
+ p_conversation_id uuid,
+ p_action text,
+ p_target_username text default null,
+ p_new_title text default null
+) returns void
+language plpgsql security definer set search_path=public as $$
+declare
+ v_actor_role text;
+ v_target uuid;
+ v_group_type text;
+begin
+ if auth.uid() is null then raise exception 'ابتدا وارد حساب شوید'; end if;
+ select type into v_group_type from public.conversations where id=p_conversation_id;
+ if v_group_type is distinct from 'group' then raise exception 'این گفتگو گروه نیست'; end if;
+ select role into v_actor_role from public.conversation_members
+ where conversation_id=p_conversation_id and user_id=auth.uid();
+ if v_actor_role is null then raise exception 'عضو این گروه نیستید'; end if;
+
+ if p_action='leave' then
+   delete from public.conversation_members where conversation_id=p_conversation_id and user_id=auth.uid();
+   if exists(select 1 from public.conversation_members where conversation_id=p_conversation_id)
+      and not exists(select 1 from public.conversation_members where conversation_id=p_conversation_id and role='admin') then
+     update public.conversation_members set role='admin'
+     where conversation_id=p_conversation_id and user_id=(
+       select user_id from public.conversation_members where conversation_id=p_conversation_id order by user_id limit 1
+     );
+   end if;
+   return;
+ end if;
+
+ if v_actor_role<>'admin' then raise exception 'فقط مدیر گروه اجازه این کار را دارد'; end if;
+ if p_action='rename' then
+   if length(trim(coalesce(p_new_title,'')))<2 or length(p_new_title)>60 then raise exception 'نام گروه باید بین ۲ تا ۶۰ نویسه باشد'; end if;
+   update public.conversations set title=trim(p_new_title) where id=p_conversation_id;
+   return;
+ end if;
+ select id into v_target from public.profiles where username=lower(trim(coalesce(p_target_username,'')));
+ if v_target is null then raise exception 'کاربر پیدا نشد'; end if;
+ if p_action='add' then
+   insert into public.conversation_members(conversation_id,user_id,role)
+   values(p_conversation_id,v_target,'member') on conflict do nothing;
+ elsif p_action='remove' then
+   if v_target=auth.uid() then raise exception 'برای خروج از گروه از گزینه ترک گروه استفاده کنید'; end if;
+   if (select role from public.conversation_members where conversation_id=p_conversation_id and user_id=v_target)='admin'
+      and (select count(*) from public.conversation_members where conversation_id=p_conversation_id and role='admin')=1
+   then raise exception 'ابتدا مدیر دیگری تعیین کنید'; end if;
+   delete from public.conversation_members where conversation_id=p_conversation_id and user_id=v_target;
+ elsif p_action='promote' then
+   update public.conversation_members set role='admin' where conversation_id=p_conversation_id and user_id=v_target;
+   if not found then raise exception 'این کاربر عضو گروه نیست'; end if;
+ elsif p_action='demote' then
+   if v_target=auth.uid() then raise exception 'نمی‌توانید نقش خودتان را از اینجا تغییر دهید'; end if;
+   if (select count(*) from public.conversation_members where conversation_id=p_conversation_id and role='admin')=1
+      and (select role from public.conversation_members where conversation_id=p_conversation_id and user_id=v_target)='admin'
+   then raise exception 'گروه باید حداقل یک مدیر داشته باشد'; end if;
+   update public.conversation_members set role='member' where conversation_id=p_conversation_id and user_id=v_target;
+ else
+   raise exception 'عملیات ناشناخته است';
+ end if;
+end $$;
+revoke all on function public.manage_group(uuid,text,text,text) from public;
+grant execute on function public.manage_group(uuid,text,text,text) to authenticated;
