@@ -49,3 +49,45 @@ $("notify").onclick=async()=>{
  say(permission==="granted"?"اعلان پیام‌های جدید فعال شد.":"اجازه اعلان داده نشد.");
 };
 window.addEventListener("beforeunload",()=>{if(presenceChannel)sb?.removeChannel(presenceChannel);if(notificationChannel)sb?.removeChannel(notificationChannel);});
+
+
+// مرحله چهارم: مدیریت اعضا و اطلاعات گروه
+function refreshGroupButton(){
+ const c=current();
+ $("groupManage").classList.toggle("hide",!(s.mode==="online"&&c?.type==="group"));
+}
+const baseOpen=open;
+open=function(cid){baseOpen(cid);refreshGroupButton();};
+async function groupAction(action,username=null,newTitle=null){
+ const c=current();
+ if(s.mode!=="online"||!c||c.type!=="group")return say("این عملیات فقط برای گروه آنلاین است.");
+ const {error}=await sb.rpc("manage_group",{p_conversation_id:c.id,p_action:action,p_target_username:username,p_new_title:newTitle});
+ if(error)return say(error.message);
+ await load();
+ const still=s.chats.some(x=>x.id===c.id);
+ if(!still){$("groupDialog").close();$("messenger").classList.remove("open");$("chat").classList.add("hide");$("welcome").classList.remove("hide");renderChats();return say("از گروه خارج شدی.");}
+ open(c.id);await showGroupMembers();say("تغییرات گروه ذخیره شد.");
+}
+async function showGroupMembers(){
+ const c=current();if(!c||s.mode!=="online")return;
+ $("groupRename").value=c.title;
+ const {data,error}=await sb.from("conversation_members").select("user_id,role,profiles(username,display_name)").eq("conversation_id",c.id);
+ if(error)return say(error.message);
+ const box=$("groupMembers");box.replaceChildren();
+ const me=data.find(x=>x.user_id===s.user.id);
+ const admin=me?.role==="admin";
+ for(const m of data){
+  const row=document.createElement("div");row.className="group-member";
+  const label=document.createElement("span");label.textContent=(m.profiles?.display_name||m.profiles?.username||"عضو")+" · @"+(m.profiles?.username||"")+" · "+(m.role==="admin"?"مدیر":"عضو");row.append(label);
+  if(admin&&m.user_id!==s.user.id){
+   const role=document.createElement("button");role.textContent=m.role==="admin"?"عزل مدیر":"ارتقای مدیر";role.onclick=()=>groupAction(m.role==="admin"?"demote":"promote",m.profiles.username);row.append(role);
+   const remove=document.createElement("button");remove.textContent="حذف";remove.onclick=()=>{if(confirm("این عضو از گروه حذف شود؟"))groupAction("remove",m.profiles.username)};row.append(remove);
+  }
+  box.append(row);
+ }
+ $("renameGroup").disabled=!admin;$("addGroupUser").disabled=!admin;
+}
+$("groupManage").onclick=async()=>{$("groupDialog").showModal();await showGroupMembers()};
+$("renameGroup").onclick=()=>groupAction("rename",null,$("groupRename").value.trim());
+$("addGroupUser").onclick=()=>{const u=$("groupAddUser").value.trim().toLowerCase();if(!/^[a-z0-9_]{3,24}$/.test(u))return say("نام کاربری معتبر وارد کن.");groupAction("add",u)};
+$("leaveGroup").onclick=()=>{if(confirm("از این گروه خارج می‌شوی؟"))groupAction("leave")};
