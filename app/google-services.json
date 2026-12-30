@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1053309336583",
+    "project_id": "payamresanmatin-d35a5",
+    "storage_bucket": "payamresanmatin-d35a5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1053309336583:android:66d69db6d2cd91360a7ea2",
+        "android_client_info": {
+          "package_name": "com.matin.messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCe0ipWkvCqbBzHTL3MxnBSRgH0Q2CyR1c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
