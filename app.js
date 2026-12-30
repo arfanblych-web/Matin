@@ -8,3 +8,44 @@ $("newChat").onclick=()=>{if(s.mode!=="online")return say("ساخت گفتگوی
 $("createChat").onclick=async()=>{let username=$("targetUsername").value.trim().toLowerCase();if(!/^[a-z0-9_]{3,24}$/.test(username))return say("نام کاربری معتبر وارد کن.");let found=await sb.from("profiles").select("id").eq("username",username).single();if(found.error)return say("کاربر پیدا نشد.");let made=await sb.rpc("create_private_conversation",{other_user:found.data.id});if(made.error)return say(made.error.message);$("newChatDialog").close();await load();show();open(made.data)};
 
 $("createGroup").onclick=async()=>{let title=$("groupTitle").value.trim(),users=$("groupUsers").value.split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);if(s.mode!=="online")return say("ساخت گروه به Supabase نیاز دارد.");if(title.length<2||!users.length)return say("نام گروه و حداقل یک عضو را وارد کن.");let made=await sb.rpc("create_group_conversation",{group_title:title,usernames:users});if(made.error)return say(made.error.message);$("newChatDialog").close();await load();show();open(made.data)};
+
+
+// امکانات مرحله سوم: حضور لحظه‌ای، جست‌وجوی پیام و اعلان مرورگر
+let presenceChannel=null,messageQuery="";
+const originalRenderMessages=renderMessages;
+renderMessages=function(){
+ originalRenderMessages();
+ const q=messageQuery.trim().toLocaleLowerCase("fa");
+ document.querySelectorAll("#messages .msg").forEach(el=>{
+  const text=el.querySelector(".bubble")?.textContent?.toLocaleLowerCase("fa")||"";
+  el.classList.toggle("search-hidden",!!q&&!text.includes(q));
+ });
+};
+const originalSubscribe=subscribe;
+subscribe=function(){
+ originalSubscribe();
+ if(s.mode!=="online"||!s.active)return;
+ if(presenceChannel){sb.removeChannel(presenceChannel);presenceChannel=null;}
+ presenceChannel=sb.channel("presence-"+s.active,{config:{presence:{key:s.user.id}}})
+ .on("presence",{event:"sync"},()=>{
+  const state=presenceChannel.presenceState();
+  const count=Object.keys(state).length;
+  $("presenceLabel").textContent=count>1?"آنلاین · "+(count-1)+" عضو دیگر":"فقط شما آنلاین هستید";
+ })
+ .subscribe(status=>{if(status==="SUBSCRIBED")presenceChannel.track({user_id:s.user.id,online_at:time()});});
+ const noticeChannel=sb.channel("notice-"+s.active)
+ .on("postgres_changes",{event:"INSERT",schema:"public",table:"messages",filter:"conversation_id=eq."+s.active},payload=>{
+  const m=payload.new;
+  if(m.sender_id!==s.user.id&&document.hidden&&"Notification" in window&&Notification.permission==="granted"){
+   new Notification("پیام جدید در "+(current()?.title||"متین"),{body:m.content||"یک فایل برای شما فرستاده شد.",icon:"./assets/icon.svg"});
+  }
+ }).subscribe();
+}
+$("messageSearch").addEventListener("input",e=>{messageQuery=e.target.value;renderMessages();});
+$("notify").onclick=async()=>{
+ if(!("Notification" in window))return say("این مرورگر از اعلان پشتیبانی نمی‌کند.");
+ if(Notification.permission==="granted")return say("اعلان‌ها از قبل فعال هستند.");
+ const permission=await Notification.requestPermission();
+ say(permission==="granted"?"اعلان پیام‌های جدید فعال شد.":"اجازه اعلان داده نشد.");
+};
+window.addEventListener("beforeunload",()=>{if(presenceChannel)sb?.removeChannel(presenceChannel);});
